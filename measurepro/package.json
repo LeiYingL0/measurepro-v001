@@ -1,0 +1,25 @@
+{
+  "name": "measurepro",
+  "version": "0.1.0",
+  "description": "Mobile-first room & window measurement tool for drapery and blinds",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "measurement",
+    "drapery",
+    "blinds",
+    "room-editor",
+    "window"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

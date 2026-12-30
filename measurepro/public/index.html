@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>MeasurePro – Room Editor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="top-bar">
+    <button id="btn-back" class="icon-btn" aria-label="Back">←</button>
+    <div class="title-area">
+      <h1 id="room-title">New Room</h1>
+      <span id="job-subtitle">Tap to name</span>
+    </div>
+    <button id="btn-done" class="text-btn primary">Done</button>
+  </header>
+
+  <!-- Canvas Container -->
+  <main id="canvas-container">
+    <canvas id="room-canvas"></canvas>
+    <!-- Zoom controls (always visible on mobile) -->
+    <div class="zoom-controls">
+      <button id="btn-zoom-in" class="icon-btn">+</button>
+      <button id="btn-zoom-out" class="icon-btn">−</button>
+      <button id="btn-fit" class="icon-btn" title="Fit to screen">⛶</button>
+    </div>
+  </main>
+
+  <!-- Bottom Toolbar (Mobile-first) -->
+  <nav class="bottom-toolbar">
+    <button class="tool-btn active" data-tool="select" aria-label="Select">
+      <span class="tool-icon">↖</span>
+      <span class="tool-label">Select</span>
+    </button>
+    <button class="tool-btn" data-tool="wall" aria-label="Draw Wall">
+      <span class="tool-icon">╱</span>
+      <span class="tool-label">Wall</span>
+    </button>
+    <button class="tool-btn" data-tool="window" aria-label="Add Window">
+      <span class="tool-icon">▭</span>
+      <span class="tool-label">Window</span>
+    </button>
+    <button class="tool-btn" data-tool="obstacle" aria-label="Add Obstacle">
+      <span class="tool-icon">▢</span>
+      <span class="tool-label">Obstacle</span>
+    </button>
+    <button class="tool-btn" id="btn-more" aria-label="More">
+      <span class="tool-icon">⋯</span>
+      <span class="tool-label">More</span>
+    </button>
+  </nav>
+
+  <!-- Floating Action for Measurements (appears when window selected) -->
+  <button id="fab-measure" class="fab hidden">
+    <span>Measure</span>
+    <span id="measure-status" class="badge">0/3</span>
+  </button>
+
+  <!-- Bottom Sheet: Window Measurements -->
+  <div id="sheet-measure" class="bottom-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 id="sheet-window-label">Window W1</h2>
+      <button id="btn-close-sheet" class="icon-btn">✕</button>
+    </div>
+    <div class="sheet-content">
+      <!-- Units -->
+      <div class="unit-row">
+        <span>Units:</span>
+        <div class="unit-toggle">
+          <button class="unit-btn active" data-unit="in">Inches</button>
+          <button class="unit-btn" data-unit="ft">Ft-In</button>
+          <button class="unit-btn" data-unit="mm">mm</button>
+        </div>
+      </div>
+
+      <!-- Width Section -->
+      <section class="measure-section">
+        <h3>Width <span class="required">(min 3)</span></h3>
+        <div class="reading-inputs" id="width-readings">
+          <div class="reading-row">
+            <label>1 – Top</label>
+            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="width" data-seq="1" />
+            <span class="unit-label">in</span>
+          </div>
+          <div class="reading-row">
+            <label>2 – Middle</label>
+            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="width" data-seq="2" />
+            <span class="unit-label">in</span>
+          </div>
+          <div class="reading-row">
+            <label>3 – Bottom</label>
+            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="width" data-seq="3" />
+            <span class="unit-label">in</span>
+          </div>
+        </div>
+        <button class="add-reading-btn" data-group="width">+ Add reading</button>
+        <div class="calc-results" id="width-calc">
+          <div class="calc-item"><span>Min</span><strong id="width-min">—</strong></div>
+          <div class="calc-item"><span>Max</span><strong id="width-max">—</strong></div>
+          <div class="calc-item"><span>Avg</span><strong id="width-avg">—</strong></div>
+          <div class="calc-item recommended"><span>Recommended</span><strong id="width-rec">—</strong></div>
+        </div>
+      </section>
+
+      <!-- Height Section -->
+      <section class="measure-section">
+        <h3>Height <span class="required">(min 3)</span></h3>
+        <div class="reading-inputs" id="height-readings">
+          <div class="reading-row">
+            <label>1 – Left</label>
+            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="height" data-seq="1" />
+            <span class="unit-label">in</span>
+          </div>
+          <div class="reading-row">
+            <label>2 – Center</label>
+            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="height" data-seq="2" />
+            <span class="unit-label">in</span>
+          </div>
+          <div class="reading-row">
+            <label>3 – Right</label>
+            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="height" data-seq="3" />
+            <span class="unit-label">in</span>
+          </div>
+        </div>
+        <button class="add-reading-btn" data-group="height">+ Add reading</button>
+        <div class="calc-results" id="height-calc">
+          <div class="calc-item"><span>Min</span><strong id="height-min">—</strong></div>
+          <div class="calc-item"><span>Max</span><strong id="height-max">—</strong></div>
+          <div class="calc-item"><span>Avg</span><strong id="height-avg">—</strong></div>
+          <div class="calc-item recommended"><span>Recommended</span><strong id="height-rec">—</strong></div>
+        </div>
+      </section>
+
+      <!-- Quick single fields -->
+      <section class="measure-section">
+        <h3>Other Key Measurements</h3>
+        <div class="single-fields">
+          <div class="field-row">
+            <label>Depth / Reveal</label>
+            <input type="number" inputmode="decimal" step="0.0625" id="depth-input" placeholder="0" />
+            <span class="unit-label">in</span>
+          </div>
+          <div class="field-row">
+            <label>Sill Height</label>
+            <input type="number" inputmode="decimal" step="0.0625" id="sill-input" placeholder="0" />
+            <span class="unit-label">in</span>
+          </div>
+          <div class="field-row">
+            <label>Mount Type</label>
+            <select id="mount-select">
+              <option value="inside">Inside Mount</option>
+              <option value="outside">Outside Mount</option>
+              <option value="ceiling">Ceiling Mount</option>
+              <option value="face">Face Mount</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <div class="sheet-actions">
+        <button id="btn-save-measure" class="primary-btn">Save Measurements</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet: Obstacle Picker -->
+  <div id="sheet-obstacle" class="bottom-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2>Add Obstacle</h2>
+      <button id="btn-close-obstacle" class="icon-btn">✕</button>
+    </div>
+    <div class="obstacle-grid">
+      <button class="obstacle-type" data-type="door">🚪 Door</button>
+      <button class="obstacle-type" data-type="pillar">⭕ Pillar</button>
+      <button class="obstacle-type" data-type="stage">▬ Stage</button>
+      <button class="obstacle-type" data-type="table">🪑 Table</button>
+      <button class="obstacle-type" data-type="fire_escape">🚒 Fire Escape</button>
+      <button class="obstacle-type" data-type="radiator">♨️ Radiator</button>
+      <button class="obstacle-type" data-type="beam">📏 Beam</button>
+      <button class="obstacle-type" data-type="other">＋ Other</button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
