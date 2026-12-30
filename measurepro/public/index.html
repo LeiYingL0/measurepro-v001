@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MeasurePro – Room Editor</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <!-- Top Bar -->
@@ -16,6 +16,8 @@
       <h1 id="room-title">New Room</h1>
       <span id="job-subtitle">Tap to name</span>
     </div>
+    <button id="btn-undo" class="text-btn" aria-label="Undo" disabled>Undo</button>
+    <button id="btn-redo" class="text-btn" aria-label="Redo" disabled>Redo</button>
     <button id="btn-done" class="text-btn primary">Done</button>
   </header>
 
@@ -85,6 +87,7 @@
           <button class="unit-btn" data-unit="mm">mm</button>
         </div>
       </div>
+      <p class="fraction-hint">Type fractions: 36 3/8 or 3' 6 1/2</p>
 
       <!-- Width Section -->
       <section class="measure-section">
@@ -92,17 +95,17 @@
         <div class="reading-inputs" id="width-readings">
           <div class="reading-row">
             <label>1 – Top</label>
-            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="width" data-seq="1" />
+            <input type="text" inputmode="text" placeholder="36 3/8" data-group="width" data-seq="1" />
             <span class="unit-label">in</span>
           </div>
           <div class="reading-row">
             <label>2 – Middle</label>
-            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="width" data-seq="2" />
+            <input type="text" inputmode="text" placeholder="36 1/4" data-group="width" data-seq="2" />
             <span class="unit-label">in</span>
           </div>
           <div class="reading-row">
             <label>3 – Bottom</label>
-            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="width" data-seq="3" />
+            <input type="text" inputmode="text" placeholder="36 1/2" data-group="width" data-seq="3" />
             <span class="unit-label">in</span>
           </div>
         </div>
@@ -121,17 +124,17 @@
         <div class="reading-inputs" id="height-readings">
           <div class="reading-row">
             <label>1 – Left</label>
-            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="height" data-seq="1" />
+            <input type="text" inputmode="text" placeholder="84 1/8" data-group="height" data-seq="1" />
             <span class="unit-label">in</span>
           </div>
           <div class="reading-row">
             <label>2 – Center</label>
-            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="height" data-seq="2" />
+            <input type="text" inputmode="text" placeholder="84 1/4" data-group="height" data-seq="2" />
             <span class="unit-label">in</span>
           </div>
           <div class="reading-row">
             <label>3 – Right</label>
-            <input type="number" inputmode="decimal" step="0.0625" placeholder="0" data-group="height" data-seq="3" />
+            <input type="text" inputmode="text" placeholder="84 3/8" data-group="height" data-seq="3" />
             <span class="unit-label">in</span>
           </div>
         </div>
@@ -150,12 +153,12 @@
         <div class="single-fields">
           <div class="field-row">
             <label>Depth / Reveal</label>
-            <input type="number" inputmode="decimal" step="0.0625" id="depth-input" placeholder="0" />
+            <input type="text" inputmode="text" id="depth-input" placeholder="4 1/2" />
             <span class="unit-label">in</span>
           </div>
           <div class="field-row">
             <label>Sill Height</label>
-            <input type="number" inputmode="decimal" step="0.0625" id="sill-input" placeholder="0" />
+            <input type="text" inputmode="text" id="sill-input" placeholder="36" />
             <span class="unit-label">in</span>
           </div>
           <div class="field-row">
@@ -198,6 +201,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
