@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MeasurePro – Room Editor</title>
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <!-- Top Bar -->
@@ -16,8 +16,8 @@
       <h1 id="room-title">New Room</h1>
       <span id="job-subtitle">Tap to name</span>
     </div>
-    <button id="btn-undo" class="text-btn" aria-label="Undo" disabled>Undo</button>
-    <button id="btn-redo" class="text-btn" aria-label="Redo" disabled>Redo</button>
+    <button id="btn-undo" class="text-btn js-undo" type="button" aria-label="Undo">Undo</button>
+    <button id="btn-redo" class="text-btn js-redo" type="button" aria-label="Redo">Redo</button>
     <button id="btn-done" class="text-btn primary">Done</button>
   </header>
 
@@ -58,9 +58,13 @@
       <span class="tool-icon">▢</span>
       <span class="tool-label">Obstacle</span>
     </button>
-    <button class="tool-btn" id="btn-more" aria-label="More">
-      <span class="tool-icon">⋯</span>
-      <span class="tool-label">More</span>
+    <button class="tool-btn js-undo" type="button" aria-label="Undo">
+      <span class="tool-icon">↶</span>
+      <span class="tool-label">Undo</span>
+    </button>
+    <button class="tool-btn js-redo" type="button" aria-label="Redo">
+      <span class="tool-icon">↷</span>
+      <span class="tool-label">Redo</span>
     </button>
   </nav>
 
@@ -201,6 +205,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
