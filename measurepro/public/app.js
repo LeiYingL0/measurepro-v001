@@ -27,7 +27,9 @@ const state = {
   wallDrag: null,
   drawingWall: null, // temporary while drawing
   nextId: 1,
-  unit: "in"
+  unit: "in",
+  snap: true,
+  snapGuides: []
 };
 
 const history = { past: [], future: [] };
@@ -187,6 +189,131 @@ function snapEnd(x1, y1, x2, y2) {
   };
 }
 
+function snapTol() {
+  return 16 / (state.view.scale || 1);
+}
+
+function wallCorners(exceptIds) {
+  const skip = {};
+  (exceptIds || []).forEach(id => { skip[id] = true; });
+  const pts = [];
+  state.room.walls.forEach(w => {
+    if (skip[w.id]) return;
+    pts.push({ x: w.x1, y: w.y1 });
+    pts.push({ x: w.x2, y: w.y2 });
+  });
+  return pts;
+}
+
+function smartSnap(origin, raw, exceptIds) {
+  state.snapGuides = [];
+  if (!state.snap) {
+    return origin ? snapEnd(origin.x, origin.y, raw.x, raw.y) : { x: raw.x, y: raw.y };
+  }
+  const tol = snapTol();
+  const corners = wallCorners(exceptIds);
+  let nearest = null;
+  let nearestD = tol;
+  corners.forEach(c => {
+    if (origin && dist(origin.x, origin.y, c.x, c.y) < 1) return;
+    const d = dist(raw.x, raw.y, c.x, c.y);
+    if (d < nearestD) {
+      nearestD = d;
+      nearest = c;
+    }
+  });
+  if (nearest) {
+    state.snapGuides = [{ kind: "corner", x: nearest.x, y: nearest.y }];
+    return { x: nearest.x, y: nearest.y };
+  }
+  if (!origin) {
+    let x = raw.x;
+    let y = raw.y;
+    corners.forEach(c => {
+      if (Math.abs(raw.x - c.x) < tol) x = c.x;
+      if (Math.abs(raw.y - c.y) < tol) y = c.y;
+    });
+    if (x !== raw.x) state.snapGuides.push({ kind: "align", x1: x, y1: y - 24, x2: x, y2: y + 24 });
+    if (y !== raw.y) state.snapGuides.push({ kind: "align", x1: x - 24, y1: y, x2: x + 24, y2: y });
+    return { x, y };
+  }
+  const dx = raw.x - origin.x;
+  const dy = raw.y - origin.y;
+  const len = Math.hypot(dx, dy);
+  if (len >= 2) {
+    const ang = Math.atan2(dy, dx);
+    const step = Math.PI / 4;
+    const nearestAng = Math.round(ang / step) * step;
+    const delta = Math.abs(Math.atan2(Math.sin(ang - nearestAng), Math.cos(ang - nearestAng)));
+    const right = Math.PI / 2;
+    const isOrtho = Math.abs(nearestAng / right - Math.round(nearestAng / right)) < 0.02;
+    const limit = (isOrtho ? 12 : 7) * Math.PI / 180;
+    if (delta <= limit) {
+      const snappedLen = Math.max(1, Math.round(len * 8) / 8);
+      const x = origin.x + Math.cos(nearestAng) * snappedLen;
+      const y = origin.y + Math.sin(nearestAng) * snappedLen;
+      state.snapGuides = [{ kind: isOrtho ? "square" : "angle", x1: origin.x, y1: origin.y, x2: x, y2: y }];
+      return { x, y };
+    }
+  }
+  let ax = raw.x;
+  let ay = raw.y;
+  let lockX = null;
+  let lockY = null;
+  corners.forEach(c => {
+    if (Math.abs(raw.x - c.x) < tol && (lockX === null || Math.abs(raw.x - c.x) < Math.abs(raw.x - lockX))) lockX = c.x;
+    if (Math.abs(raw.y - c.y) < tol && (lockY === null || Math.abs(raw.y - c.y) < Math.abs(raw.y - lockY))) lockY = c.y;
+  });
+  if (lockX !== null) ax = lockX;
+  if (lockY !== null) ay = lockY;
+  const p = snapEnd(origin.x, origin.y, ax, ay);
+  if (lockX !== null) state.snapGuides.push({ kind: "align", x1: lockX, y1: Math.min(origin.y, p.y) - 12, x2: lockX, y2: Math.max(origin.y, p.y) + 12 });
+  if (lockY !== null) state.snapGuides.push({ kind: "align", x1: Math.min(origin.x, p.x) - 12, y1: lockY, x2: Math.max(origin.x, p.x) + 12, y2: lockY });
+  return p;
+}
+
+function snapTranslation(originWall, dx, dy) {
+  state.snapGuides = [];
+  if (!state.snap) return { dx, dy };
+  const tol = snapTol();
+  const corners = wallCorners([originWall.id]);
+  const ends = [
+    { x: originWall.x1 + dx, y: originWall.y1 + dy },
+    { x: originWall.x2 + dx, y: originWall.y2 + dy }
+  ];
+  let best = null;
+  let bestD = tol;
+  ends.forEach(end => {
+    corners.forEach(c => {
+      const d = dist(end.x, end.y, c.x, c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { dx: dx + (c.x - end.x), dy: dy + (c.y - end.y), x: c.x, y: c.y };
+      }
+    });
+  });
+  if (best) {
+    state.snapGuides = [{ kind: "corner", x: best.x, y: best.y }];
+    return { dx: best.dx, dy: best.dy };
+  }
+  let ndx = dx;
+  let ndy = dy;
+  const horizontal = Math.abs(originWall.y1 - originWall.y2) < 0.75;
+  const vertical = Math.abs(originWall.x1 - originWall.x2) < 0.75;
+  if (horizontal) {
+    corners.forEach(c => {
+      if (Math.abs(originWall.y1 + ndy - c.y) < tol) ndy = c.y - originWall.y1;
+    });
+    if (ndy !== dy) state.snapGuides.push({ kind: "align", x1: originWall.x1, y1: originWall.y1 + ndy, x2: originWall.x2, y2: originWall.y1 + ndy });
+  }
+  if (vertical) {
+    corners.forEach(c => {
+      if (Math.abs(originWall.x1 + ndx - c.x) < tol) ndx = c.x - originWall.x1;
+    });
+  }
+  return { dx: ndx, dy: ndy };
+}
+
 // ========== localStorage Save / Load ==========
 function saveRoom() {
   try {
@@ -194,6 +321,7 @@ function saveRoom() {
       room: state.room,
       nextId: state.nextId,
       unit: state.unit,
+      snap: state.snap,
       savedAt: new Date().toISOString()
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -213,6 +341,8 @@ function loadRoom() {
     state.room = data.room;
     state.nextId = data.nextId || 1;
     state.unit = data.unit || "in";
+    if (typeof data.snap === "boolean") state.snap = data.snap;
+    syncSnapButton();
     attachSavedExits();
 
     // Update title in UI
@@ -324,6 +454,38 @@ function fingerTol() {
   return 22 / (state.view.scale || 1);
 }
 
+function drawSnapGuides() {
+  (state.snapGuides || []).forEach(guide => {
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    if (guide.kind === "corner") {
+      const p = worldToScreen(guide.x, guide.y);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 16, 0, Math.PI * 2);
+      ctx.strokeStyle = "#fbbf24";
+      ctx.setLineDash([]);
+      ctx.stroke();
+    } else {
+      const a = worldToScreen(guide.x1, guide.y1);
+      const b = worldToScreen(guide.x2, guide.y2);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = guide.kind === "square" ? "#86efac" : "#fbbf24";
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+}
+
+function syncSnapButton() {
+  const btn = document.getElementById("btn-snap");
+  if (!btn) return;
+  btn.classList.toggle("snap-on", !!state.snap);
+  btn.setAttribute("aria-pressed", state.snap ? "true" : "false");
+}
+
 function showToast(msg, ms = 2200) {
   const t = document.getElementById("toast");
   t.textContent = msg;
@@ -350,6 +512,8 @@ function draw() {
   if (state.drawingWall) {
     drawWall(state.drawingWall, true);
   }
+
+  drawSnapGuides();
 
   // Obstacles
   state.room.obstacles.forEach(obs => drawObstacle(obs));
@@ -677,13 +841,11 @@ function onPointerDown(e) {
 
   if (state.tool === "wall") {
     if (!state.drawingWall) {
-      state.drawingWall = { id: uid(), x1: world.x, y1: world.y, x2: world.x, y2: world.y };
+      const start = smartSnap(null, world);
+      state.drawingWall = { id: uid(), x1: start.x, y1: start.y, x2: start.x, y2: start.y };
       updateHistoryButtons();
     } else {
-      // Finish current segment and start next
-      state.drawingWall.x2 = world.x;
-      state.drawingWall.y2 = world.y;
-      const snapped = snapEnd(state.drawingWall.x1, state.drawingWall.y1, world.x, world.y);
+      const snapped = smartSnap({ x: state.drawingWall.x1, y: state.drawingWall.y1 }, world);
       state.drawingWall.x2 = snapped.x;
       state.drawingWall.y2 = snapped.y;
       beginEdit();
@@ -768,7 +930,7 @@ function onPointerMove(e) {
   const world = screenToWorld(sx, sy);
 
   if (state.tool === "wall" && state.drawingWall) {
-    const snapped = snapEnd(state.drawingWall.x1, state.drawingWall.y1, world.x, world.y);
+    const snapped = smartSnap({ x: state.drawingWall.x1, y: state.drawingWall.y1 }, world);
     state.drawingWall.x2 = snapped.x;
     state.drawingWall.y2 = snapped.y;
     draw();
@@ -813,6 +975,7 @@ function onPointerUp(e) {
   if (state.selectedType === "window" || state.selectedType === "obstacle" || state.selectedType === "wall") {
     scheduleSave();
   }
+  state.snapGuides = [];
   state.wallDrag = null;
 }
 
@@ -947,7 +1110,13 @@ function startWallDrag(hit, world) {
   const wall = state.room.walls.find(w => w.id === hit.id);
   if (!wall) return null;
   if (hit.handle === "body") {
-    return { mode: "body", id: wall.id, lastX: world.x, lastY: world.y };
+    return {
+      mode: "body",
+      id: wall.id,
+      origin: { id: wall.id, x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2 },
+      startX: world.x,
+      startY: world.y
+    };
   }
   const x = hit.handle === "end1" ? wall.x1 : wall.x2;
   const y = hit.handle === "end1" ? wall.y1 : wall.y2;
@@ -965,20 +1134,17 @@ function applyWallDrag(world) {
   if (drag.mode === "body") {
     const wall = state.room.walls.find(w => w.id === drag.id);
     if (!wall) return;
-    const dx = world.x - drag.lastX;
-    const dy = world.y - drag.lastY;
-    wall.x1 += dx;
-    wall.y1 += dy;
-    wall.x2 += dx;
-    wall.y2 += dy;
-    drag.lastX = world.x;
-    drag.lastY = world.y;
+    const shift = snapTranslation(drag.origin, world.x - drag.startX, world.y - drag.startY);
+    wall.x1 = drag.origin.x1 + shift.dx;
+    wall.y1 = drag.origin.y1 + shift.dy;
+    wall.x2 = drag.origin.x2 + shift.dx;
+    wall.y2 = drag.origin.y2 + shift.dy;
     return;
   }
   const wall = state.room.walls.find(w => w.id === drag.id);
   if (!wall) return;
   const other = drag.which === "end1" ? { x: wall.x2, y: wall.y2 } : { x: wall.x1, y: wall.y1 };
-  let pt = snapEnd(other.x, other.y, world.x, world.y);
+  let pt = smartSnap(other, world, drag.points.map(p => p.id));
   if (dist(other.x, other.y, pt.x, pt.y) < 1) {
     const vx = world.x - other.x || 1;
     const vy = world.y - other.y || 0;
@@ -1107,6 +1273,15 @@ document.getElementById("btn-fit").addEventListener("click", () => {
   state.view.offsetY = 40;
   draw();
 });
+document.getElementById("btn-snap").addEventListener("click", () => {
+  state.snap = !state.snap;
+  state.snapGuides = [];
+  syncSnapButton();
+  scheduleSave();
+  draw();
+  showToast(state.snap ? "Snap on: corners, square, and 45°" : "Snap off");
+});
+syncSnapButton();
 
 // ========== Measurement Sheet ==========
 const sheetMeasure = document.getElementById("sheet-measure");

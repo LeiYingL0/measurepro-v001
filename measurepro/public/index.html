@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MeasurePro – Room Editor</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <!-- Top Bar -->
@@ -34,7 +34,8 @@
   </div>
     <!-- Zoom controls (always visible on mobile) -->
     <div class="zoom-controls">
-      <button id="btn-zoom-in" class="icon-btn">+</button>
+      <button id="btn-snap" class="icon-btn snap-on" type="button" aria-pressed="true" title="Corner, square, and alignment snap">Snap</button>
+      <button id="btn-zoom-in" class="icon-btn" type="button">+</button>
       <button id="btn-zoom-out" class="icon-btn">−</button>
       <button id="btn-fit" class="icon-btn" title="Fit to screen">⛶</button>
     </div>
@@ -205,6 +206,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
