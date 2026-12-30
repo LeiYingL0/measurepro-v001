@@ -85,11 +85,21 @@ input, select, textarea {
   justify-content: center;
 }
 .icon-btn:active, .text-btn:active { background: var(--surface-2); }
-#btn-undo, #btn-redo {
+#btn-undo, #btn-redo, .js-undo, .js-redo {
   font-size: 15px;
   font-weight: 600;
   padding: 8px 6px;
   min-width: 52px;
+  opacity: 0.4;
+}
+.js-undo.is-ready, .js-redo.is-ready {
+  opacity: 1;
+  color: #93c5fd;
+}
+.tool-btn.js-undo, .tool-btn.js-redo {
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
 }
 .text-btn.primary {
   color: var(--primary);
