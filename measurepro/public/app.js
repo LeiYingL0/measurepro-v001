@@ -24,6 +24,7 @@ const state = {
   selectedId: null,
   selectedType: null, // wall | window | obstacle
   exitDrag: null,
+  wallDrag: null,
   drawingWall: null, // temporary while drawing
   nextId: 1,
   unit: "in"
@@ -61,6 +62,7 @@ function restoreSnapshot(raw) {
   state.selectedId = null;
   state.selectedType = null;
   state.exitDrag = null;
+  state.wallDrag = null;
   const titleEl = document.getElementById("room-title");
   if (titleEl) titleEl.textContent = state.room.name || "New Room";
   document.getElementById("fab-measure").classList.add("hidden");
@@ -296,6 +298,32 @@ function dist(x1, y1, x2, y2) {
   return Math.hypot(x2 - x1, y2 - y1);
 }
 
+function measuredWindowWidth(win) {
+  const readings = (win.width && win.width.readings ? win.width.readings : []).map(r => r.value).filter(v => v > 0);
+  if (readings.length) return Math.min.apply(null, readings);
+  return 0;
+}
+
+function trueWindowWidth(win) {
+  return measuredWindowWidth(win) || (win.width && win.width.calculated && win.width.calculated.recommended) || 30;
+}
+
+function drawWallHandles(wall) {
+  [worldToScreen(wall.x1, wall.y1), worldToScreen(wall.x2, wall.y2)].forEach(p => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+    ctx.fillStyle = "#0f172a";
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#38bdf8";
+    ctx.stroke();
+  });
+}
+
+function fingerTol() {
+  return 22 / (state.view.scale || 1);
+}
+
 function showToast(msg, ms = 2200) {
   const t = document.getElementById("toast");
   t.textContent = msg;
@@ -328,6 +356,11 @@ function draw() {
 
   // Windows
   state.room.windows.forEach(win => drawWindow(win));
+
+  if (state.selectedType === "wall" && state.selectedId) {
+    const selectedWall = state.room.walls.find(w => w.id === state.selectedId);
+    if (selectedWall) drawWallHandles(selectedWall);
+  }
 
   // Selection highlight
   if (state.selectedId) {
@@ -362,8 +395,8 @@ function drawWall(wall, isTemp = false) {
   ctx.beginPath();
   ctx.moveTo(p1.x, p1.y);
   ctx.lineTo(p2.x, p2.y);
-  ctx.strokeStyle = isTemp ? "#94a3b8" : "#e2e8f0";
-  ctx.lineWidth = isTemp ? 2 : 4;
+  ctx.strokeStyle = isTemp ? "#94a3b8" : (state.selectedType === "wall" && state.selectedId === wall.id ? "#7dd3fc" : "#e2e8f0");
+  ctx.lineWidth = isTemp ? 2 : (state.selectedType === "wall" && state.selectedId === wall.id ? 6 : 4);
   ctx.lineCap = "round";
   ctx.stroke();
 
@@ -405,7 +438,7 @@ function drawWindow(win) {
   const nx = -dy / len; // normal
   const ny = dx / len;
 
-  const halfW = (win.width?.calculated?.recommended || 30) / 2;
+  const halfW = trueWindowWidth(win) / 2;
   const depth = win.depth || 4;
 
   // Four corners of window rectangle
@@ -443,12 +476,18 @@ function drawWindow(win) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(win.label || "W", center.x, center.y);
+  const measured = measuredWindowWidth(win);
+  if (measured) {
+    ctx.font = "11px -apple-system, sans-serif";
+    ctx.fillStyle = "#bfdbfe";
+    ctx.fillText(formatInches(measured), center.x, center.y + 16);
+  }
 
   // Status badge
   if (incomplete) {
     ctx.font = "10px -apple-system, sans-serif";
     ctx.fillStyle = "#f59e0b";
-    ctx.fillText(`${Math.min(widthReadings, heightReadings)}/3`, center.x, center.y + 14);
+    ctx.fillText(`${Math.min(widthReadings, heightReadings)}/3`, center.x, center.y + (measured ? 30 : 14));
   }
 }
 
@@ -681,17 +720,21 @@ function onPointerDown(e) {
       state.selectedId = hit.id;
       state.selectedType = hit.type;
       state.exitDrag = hit.handle === "latch" ? "resize" : "slide";
-      if (hit.type === "window" || hit.type === "obstacle") beginEdit();
+      state.wallDrag = null;
+      if (hit.type === "wall") state.wallDrag = startWallDrag(hit, world);
+      if (hit.type === "window" || hit.type === "obstacle" || hit.type === "wall") beginEdit();
       if (hit.type === "window") {
         updateFab();
       } else {
         document.getElementById("fab-measure").classList.add("hidden");
       }
       updateExitBar();
+      if (hit.type === "wall") showToast("Drag an end to resize, or the wall to move it");
     } else {
       state.selectedId = null;
       state.selectedType = null;
       state.exitDrag = null;
+      state.wallDrag = null;
       document.getElementById("fab-measure").classList.add("hidden");
       updateExitBar();
       // Start pan
@@ -729,6 +772,9 @@ function onPointerMove(e) {
     state.drawingWall.x2 = snapped.x;
     state.drawingWall.y2 = snapped.y;
     draw();
+  } else if (state.tool === "select" && state.wallDrag) {
+    applyWallDrag(world);
+    draw();
   } else if (state.view.isPanning) {
     const dx = e.clientX - state.view.lastPan.x;
     const dy = e.clientY - state.view.lastPan.y;
@@ -740,12 +786,8 @@ function onPointerMove(e) {
     // Drag window along wall
     const win = state.room.windows.find(w => w.id === state.selectedId);
     if (win) {
-      const wall = state.room.walls.find(w => w.id === win.wallId);
-      if (wall) {
-        const pos = projectPointOnWall(world.x, world.y, wall);
-        win.positionOnWall = pos;
-        draw();
-      }
+      moveWindow(win, world);
+      draw();
     }
   } else if (state.tool === "select" && state.selectedType === "obstacle" && state.selectedId) {
     const obs = state.room.obstacles.find(o => o.id === state.selectedId);
@@ -768,9 +810,10 @@ function onPointerUp(e) {
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   commitEdit();
   // Persist position changes after drag
-  if (state.selectedType === "window" || state.selectedType === "obstacle") {
+  if (state.selectedType === "window" || state.selectedType === "obstacle" || state.selectedType === "wall") {
     scheduleSave();
   }
+  state.wallDrag = null;
 }
 
 // Double-tap to finish wall loop
@@ -819,6 +862,7 @@ function projectPointOnWall(px, py, wall) {
 }
 
 function hitTest(x, y) {
+  const tol = fingerTol();
   for (const obs of state.room.obstacles) {
     if (obs.type !== "fire_escape" || !obs.wallId) continue;
     const wall = state.room.walls.find(w => w.id === obs.wallId);
@@ -828,25 +872,187 @@ function hitTest(x, y) {
     if (distToSegment(x, y, g.hx, g.hy, g.ox, g.oy) < 12) return { id: obs.id, type: "obstacle", handle: "body" };
     if (dist(x, y, g.hx, g.hy) < 14) return { id: obs.id, type: "obstacle", handle: "body" };
   }
-  // Windows first
   for (const win of state.room.windows) {
-    const wall = state.room.walls.find(w => w.id === win.wallId);
-    if (!wall) continue;
-    const wallLen = dist(wall.x1, wall.y1, wall.x2, wall.y2);
-    const t = win.positionOnWall / wallLen;
-    const cx = wall.x1 + (wall.x2 - wall.x1) * t;
-    const cy = wall.y1 + (wall.y2 - wall.y1) * t;
-    if (dist(x, y, cx, cy) < 20) {
-      return { id: win.id, type: "window" };
-    }
+    if (hitWindow(win, x, y)) return { id: win.id, type: "window" };
   }
-  // Obstacles
+  let bestEnd = null;
+  let bestEndD = tol;
+  state.room.walls.forEach(wall => {
+    [{ which: "end1", x: wall.x1, y: wall.y1 }, { which: "end2", x: wall.x2, y: wall.y2 }].forEach(end => {
+      const d = dist(x, y, end.x, end.y);
+      if (d < bestEndD) {
+        bestEndD = d;
+        bestEnd = { id: wall.id, type: "wall", handle: end.which };
+      }
+    });
+  });
+  if (bestEnd) return bestEnd;
+  let bestWall = null;
+  let bestWallD = tol;
+  state.room.walls.forEach(wall => {
+    const d = distToSegment(x, y, wall.x1, wall.y1, wall.x2, wall.y2);
+    if (d < bestWallD) {
+      bestWallD = d;
+      bestWall = { id: wall.id, type: "wall", handle: "body" };
+    }
+  });
+  if (bestWall) return bestWall;
   for (const obs of state.room.obstacles) {
     if (dist(x, y, obs.x, obs.y) < 20) {
       return { id: obs.id, type: "obstacle" };
     }
   }
   return null;
+}
+
+function hitWindow(win, x, y) {
+  const wall = state.room.walls.find(w => w.id === win.wallId);
+  if (!wall) return false;
+  const len = dist(wall.x1, wall.y1, wall.x2, wall.y2) || 1;
+  const t = Math.min(1, Math.max(0, win.positionOnWall / len));
+  const cx = wall.x1 + (wall.x2 - wall.x1) * t;
+  const cy = wall.y1 + (wall.y2 - wall.y1) * t;
+  const along = projectPointOnWall(x, y, wall);
+  const centerAlong = t * len;
+  const half = trueWindowWidth(win) / 2;
+  const off = distToSegment(x, y, wall.x1, wall.y1, wall.x2, wall.y2);
+  return Math.abs(along - centerAlong) <= half + fingerTol() && off <= (win.depth || 4) + fingerTol();
+}
+
+function moveWindow(win, world) {
+  const width = trueWindowWidth(win);
+  const height = win.height;
+  const depth = win.depth;
+  const sill = win.sillHeight;
+  const mount = win.mountType;
+  const near = findNearestWall(world.x, world.y, 30);
+  const wall = near || state.room.walls.find(w => w.id === win.wallId);
+  if (!wall) return;
+  const len = dist(wall.x1, wall.y1, wall.x2, wall.y2);
+  let pos = Math.round(projectPointOnWall(world.x, world.y, wall) * 8) / 8;
+  pos = Math.max(0, Math.min(len, pos));
+  win.wallId = wall.id;
+  win.positionOnWall = pos;
+  win.width = win.width;
+  win.height = height;
+  win.depth = depth;
+  win.sillHeight = sill;
+  win.mountType = mount;
+  if (measuredWindowWidth(win) && Math.abs(trueWindowWidth(win) - width) > 0.001) {
+    win.width = win.width;
+  }
+}
+
+function startWallDrag(hit, world) {
+  const wall = state.room.walls.find(w => w.id === hit.id);
+  if (!wall) return null;
+  if (hit.handle === "body") {
+    return { mode: "body", id: wall.id, lastX: world.x, lastY: world.y };
+  }
+  const x = hit.handle === "end1" ? wall.x1 : wall.x2;
+  const y = hit.handle === "end1" ? wall.y1 : wall.y2;
+  const points = [];
+  state.room.walls.forEach(w => {
+    if (dist(w.x1, w.y1, x, y) <= 2) points.push({ id: w.id, which: "end1" });
+    if (dist(w.x2, w.y2, x, y) <= 2) points.push({ id: w.id, which: "end2" });
+  });
+  return { mode: "end", id: wall.id, which: hit.handle, points, anchors: captureAnchors() };
+}
+
+function applyWallDrag(world) {
+  const drag = state.wallDrag;
+  if (!drag) return;
+  if (drag.mode === "body") {
+    const wall = state.room.walls.find(w => w.id === drag.id);
+    if (!wall) return;
+    const dx = world.x - drag.lastX;
+    const dy = world.y - drag.lastY;
+    wall.x1 += dx;
+    wall.y1 += dy;
+    wall.x2 += dx;
+    wall.y2 += dy;
+    drag.lastX = world.x;
+    drag.lastY = world.y;
+    return;
+  }
+  const wall = state.room.walls.find(w => w.id === drag.id);
+  if (!wall) return;
+  const other = drag.which === "end1" ? { x: wall.x2, y: wall.y2 } : { x: wall.x1, y: wall.y1 };
+  let pt = snapEnd(other.x, other.y, world.x, world.y);
+  if (dist(other.x, other.y, pt.x, pt.y) < 1) {
+    const vx = world.x - other.x || 1;
+    const vy = world.y - other.y || 0;
+    const mag = Math.hypot(vx, vy) || 1;
+    pt = { x: other.x + vx / mag, y: other.y + vy / mag };
+  }
+  drag.points.forEach(p => {
+    const w = state.room.walls.find(item => item.id === p.id);
+    if (!w) return;
+    if (p.which === "end1") {
+      w.x1 = pt.x;
+      w.y1 = pt.y;
+    } else {
+      w.x2 = pt.x;
+      w.y2 = pt.y;
+    }
+  });
+  reanchor(drag.anchors);
+}
+
+function captureAnchors() {
+  const anchors = [];
+  state.room.windows.forEach(win => {
+    const wall = state.room.walls.find(w => w.id === win.wallId);
+    if (!wall) return;
+    const len = dist(wall.x1, wall.y1, wall.x2, wall.y2) || 1;
+    const t = Math.min(1, Math.max(0, win.positionOnWall / len));
+    anchors.push({
+      kind: "window",
+      id: win.id,
+      x: wall.x1 + (wall.x2 - wall.x1) * t,
+      y: wall.y1 + (wall.y2 - wall.y1) * t
+    });
+  });
+  state.room.obstacles.forEach(obs => {
+    if (obs.type !== "fire_escape" || !obs.wallId) return;
+    const wall = state.room.walls.find(w => w.id === obs.wallId);
+    if (!wall) return;
+    const frame = wallFrame(wall);
+    anchors.push({
+      kind: "exit",
+      id: obs.id,
+      x: wall.x1 + frame.ux * (obs.along || 0),
+      y: wall.y1 + frame.uy * (obs.along || 0)
+    });
+  });
+  return anchors;
+}
+
+function reanchor(anchors) {
+  (anchors || []).forEach(a => {
+    if (a.kind === "window") {
+      const win = state.room.windows.find(w => w.id === a.id);
+      const wall = win && state.room.walls.find(w => w.id === win.wallId);
+      if (!win || !wall) return;
+      const before = measuredWindowWidth(win);
+      const len = dist(wall.x1, wall.y1, wall.x2, wall.y2);
+      const pos = Math.max(0, Math.min(len, projectPointOnWall(a.x, a.y, wall)));
+      win.positionOnWall = pos;
+      if (measuredWindowWidth(win) !== before) win.width = win.width;
+    } else {
+      const obs = state.room.obstacles.find(o => o.id === a.id);
+      const wall = obs && state.room.walls.find(w => w.id === obs.wallId);
+      if (!obs || !wall) return;
+      const width = obs.w;
+      const frame = wallFrame(wall);
+      const len = frame.len;
+      obs.along = Math.max(0, Math.min(len, projectPointOnWall(a.x, a.y, wall)));
+      obs.w = width;
+      obs.h = width;
+      obs.x = wall.x1 + frame.ux * obs.along;
+      obs.y = wall.y1 + frame.uy * obs.along;
+    }
+  });
 }
 
 function createWindow(wallId, positionOnWall) {
