@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MeasurePro – Room Editor</title>
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
   <!-- Top Bar -->
@@ -32,7 +32,10 @@
     <button id="exit-swing" type="button">Swing</button>
     <button id="exit-hinge" type="button">Hinge</button>
   </div>
-    <!-- Zoom controls (always visible on mobile) -->
+  <div id="note-bar" class="note-bar hidden">
+    <span id="note-size">—</span>
+    <input id="note-text" type="text" maxlength="80" placeholder="Optional note, e.g. gap to exit" />
+  </div>
     <div class="zoom-controls">
       <button id="btn-snap" class="icon-btn snap-on" type="button" aria-pressed="true" title="Corner, square, and alignment snap">Snap</button>
       <button id="btn-zoom-in" class="icon-btn" type="button">+</button>
@@ -54,6 +57,10 @@
     <button class="tool-btn" data-tool="window" aria-label="Add Window">
       <span class="tool-icon">▭</span>
       <span class="tool-label">Window</span>
+    </button>
+    <button class="tool-btn" data-tool="note" aria-label="Measure note">
+      <span class="tool-icon">↔</span>
+      <span class="tool-label">Note</span>
     </button>
     <button class="tool-btn" data-tool="obstacle" aria-label="Add Obstacle">
       <span class="tool-icon">▢</span>
@@ -206,6 +213,6 @@
   <!-- Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

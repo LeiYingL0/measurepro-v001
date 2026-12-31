@@ -11,7 +11,8 @@ const state = {
     name: "New Room",
     walls: [],       // { id, x1, y1, x2, y2, length }
     windows: [],     // full window objects
-    obstacles: []    // { id, type, x, y, w, h }
+    obstacles: [],   // { id, type, x, y, w, h }
+    notes: []        // { id, x1, y1, x2, y2, text }
   },
   view: {
     scale: 1.5,      // pixels per inch
@@ -25,6 +26,8 @@ const state = {
   selectedType: null, // wall | window | obstacle
   exitDrag: null,
   wallDrag: null,
+  noteDrag: null,
+  drawingNote: null,
   drawingWall: null, // temporary while drawing
   nextId: 1,
   unit: "in",
@@ -65,10 +68,13 @@ function restoreSnapshot(raw) {
   state.selectedType = null;
   state.exitDrag = null;
   state.wallDrag = null;
+  state.noteDrag = null;
+  state.drawingNote = null;
   const titleEl = document.getElementById("room-title");
   if (titleEl) titleEl.textContent = state.room.name || "New Room";
   document.getElementById("fab-measure").classList.add("hidden");
   updateExitBar();
+  updateNoteBar();
   scheduleSave();
   draw();
 }
@@ -341,6 +347,7 @@ function loadRoom() {
     state.room = data.room;
     state.nextId = data.nextId || 1;
     state.unit = data.unit || "in";
+    if (!Array.isArray(state.room.notes)) state.room.notes = [];
     if (typeof data.snap === "boolean") state.snap = data.snap;
     syncSnapButton();
     attachSavedExits();
@@ -359,7 +366,7 @@ function loadRoom() {
 function clearSavedRoom() {
   beginEdit();
   localStorage.removeItem(STORAGE_KEY);
-  state.room = { name: "New Room", walls: [], windows: [], obstacles: [] };
+  state.room = { name: "New Room", walls: [], windows: [], obstacles: [], notes: [] };
   state.nextId = 1;
   state.selectedId = null;
   state.selectedType = null;
@@ -521,14 +528,12 @@ function draw() {
   // Windows
   state.room.windows.forEach(win => drawWindow(win));
 
+  (state.room.notes || []).forEach(note => drawNote(note));
+  if (state.drawingNote) drawNote(state.drawingNote, true);
+
   if (state.selectedType === "wall" && state.selectedId) {
     const selectedWall = state.room.walls.find(w => w.id === state.selectedId);
     if (selectedWall) drawWallHandles(selectedWall);
-  }
-
-  // Selection highlight
-  if (state.selectedId) {
-    highlightSelected();
   }
 }
 
@@ -678,9 +683,13 @@ function exitGeom(obs, wall) {
   };
 }
 
+function isSwingDoor(obs) {
+  return !!obs && (obs.type === "fire_escape" || obs.type === "door");
+}
+
 function drawObstacle(obs) {
-  if (obs.type === "fire_escape") {
-    drawFireEscape(obs);
+  if (isSwingDoor(obs)) {
+    drawSwingDoor(obs);
     return;
   }
   const p = worldToScreen(obs.x, obs.y);
@@ -712,10 +721,12 @@ function drawObstacle(obs) {
   ctx.restore();
 }
 
-function drawFireEscape(obs) {
+function drawSwingDoor(obs) {
   const wall = state.room.walls.find(w => w.id === obs.wallId);
   const selected = state.selectedId === obs.id && state.selectedType === "obstacle";
-  const color = selected ? "#fecaca" : "#ef4444";
+  const exit = obs.type === "fire_escape";
+  const color = exit ? (selected ? "#fecaca" : "#ef4444") : (selected ? "#bfdbfe" : "#3b82f6");
+  const label = exit ? "EXIT" : "DOOR";
   ctx.save();
   ctx.lineCap = "round";
   ctx.strokeStyle = color;
@@ -735,7 +746,7 @@ function drawFireEscape(obs) {
     ctx.font = "700 11px -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("EXIT", p.x + r * 0.35, p.y - r * 0.4);
+    ctx.fillText(label, p.x + r * 0.35, p.y - r * 0.4);
     ctx.restore();
     return;
   }
@@ -791,12 +802,49 @@ function drawFireEscape(obs) {
   ctx.font = "700 11px -apple-system, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("EXIT", hinge.x + Math.cos(mid) * (radius + 14), hinge.y + Math.sin(mid) * (radius + 14));
+  ctx.fillText(label, hinge.x + Math.cos(mid) * (radius + 14), hinge.y + Math.sin(mid) * (radius + 14));
   ctx.restore();
 }
 
-function highlightSelected() {
-  // Simple glow – already handled by selection logic in draw calls if needed
+function drawNote(note, isTemp) {
+  const a = worldToScreen(note.x1, note.y1);
+  const b = worldToScreen(note.x2, note.y2);
+  const len = dist(note.x1, note.y1, note.x2, note.y2);
+  const selected = !isTemp && state.selectedId === note.id && state.selectedType === "note";
+  ctx.save();
+  ctx.strokeStyle = selected ? "#fef3c7" : "#fbbf24";
+  ctx.fillStyle = "#fef3c7";
+  ctx.lineWidth = selected ? 3 : 2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const mag = Math.hypot(dx, dy) || 1;
+  const px = -dy / mag * 7;
+  const py = dx / mag * 7;
+  [a, b].forEach(p => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, selected ? 6 : 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(p.x - px, p.y - py);
+    ctx.lineTo(p.x + px, p.y + py);
+    ctx.stroke();
+  });
+  if (len >= 0.5) {
+    ctx.font = "12px -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(formatInches(len), (a.x + b.x) / 2, (a.y + b.y) / 2 - 6);
+    if (note.text) {
+      ctx.textBaseline = "top";
+      ctx.fillText(note.text, (a.x + b.x) / 2, (a.y + b.y) / 2 + 6);
+    }
+  }
+  ctx.restore();
 }
 
 // ========== Tools & Interaction ==========
@@ -806,9 +854,13 @@ document.querySelectorAll(".tool-btn[data-tool]").forEach(btn => {
     btn.classList.add("active");
     state.tool = btn.dataset.tool;
     state.drawingWall = null;
+    state.drawingNote = null;
 
     if (state.tool === "obstacle") {
       openObstacleSheet();
+    }
+    if (state.tool === "note") {
+      showToast("Drag across a gap, like fire escape to window");
     }
     draw();
   });
@@ -855,6 +907,9 @@ function onPointerDown(e) {
       scheduleSave();
       showToast("Wall added – tap next corner or change tool");
     }
+  } else if (state.tool === "note") {
+    const start = snapNotePoint(null, world);
+    state.drawingNote = { x1: start.x, y1: start.y, x2: start.x, y2: start.y };
   } else if (state.tool === "window") {
     // Find nearest wall
     const wall = findNearestWall(world.x, world.y, 30);
@@ -883,22 +938,27 @@ function onPointerDown(e) {
       state.selectedType = hit.type;
       state.exitDrag = hit.handle === "latch" ? "resize" : "slide";
       state.wallDrag = null;
+      state.noteDrag = null;
       if (hit.type === "wall") state.wallDrag = startWallDrag(hit, world);
-      if (hit.type === "window" || hit.type === "obstacle" || hit.type === "wall") beginEdit();
+      if (hit.type === "note") state.noteDrag = { id: hit.id, handle: hit.handle, lastX: world.x, lastY: world.y };
+      if (hit.type === "window" || hit.type === "obstacle" || hit.type === "wall" || hit.type === "note") beginEdit();
       if (hit.type === "window") {
         updateFab();
       } else {
         document.getElementById("fab-measure").classList.add("hidden");
       }
       updateExitBar();
+      updateNoteBar();
       if (hit.type === "wall") showToast("Drag an end to resize, or the wall to move it");
     } else {
       state.selectedId = null;
       state.selectedType = null;
       state.exitDrag = null;
       state.wallDrag = null;
+      state.noteDrag = null;
       document.getElementById("fab-measure").classList.add("hidden");
       updateExitBar();
+      updateNoteBar();
       // Start pan
       state.view.isPanning = true;
       state.view.lastPan = { x: e.clientX, y: e.clientY };
@@ -934,6 +994,11 @@ function onPointerMove(e) {
     state.drawingWall.x2 = snapped.x;
     state.drawingWall.y2 = snapped.y;
     draw();
+  } else if (state.tool === "note" && state.drawingNote) {
+    const snapped = snapNotePoint({ x: state.drawingNote.x1, y: state.drawingNote.y1 }, world);
+    state.drawingNote.x2 = snapped.x;
+    state.drawingNote.y2 = snapped.y;
+    draw();
   } else if (state.tool === "select" && state.wallDrag) {
     applyWallDrag(world);
     draw();
@@ -953,7 +1018,7 @@ function onPointerMove(e) {
     }
   } else if (state.tool === "select" && state.selectedType === "obstacle" && state.selectedId) {
     const obs = state.room.obstacles.find(o => o.id === state.selectedId);
-    if (obs && obs.type === "fire_escape") {
+    if (obs && isSwingDoor(obs)) {
       moveFireEscape(obs, world, state.exitDrag || "slide");
       updateExitBar();
       draw();
@@ -962,6 +1027,10 @@ function onPointerMove(e) {
       obs.y = world.y;
       draw();
     }
+  } else if (state.tool === "select" && state.noteDrag) {
+    moveNote(world);
+    updateNoteBar();
+    draw();
   }
 }
 
@@ -970,13 +1039,15 @@ function onPointerUp(e) {
   if (pointers.size < 2) lastPinchDist = null;
   state.view.isPanning = false;
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  finishNote();
   commitEdit();
   // Persist position changes after drag
-  if (state.selectedType === "window" || state.selectedType === "obstacle" || state.selectedType === "wall") {
+  if (state.selectedType === "window" || state.selectedType === "obstacle" || state.selectedType === "wall" || state.selectedType === "note") {
     scheduleSave();
   }
   state.snapGuides = [];
   state.wallDrag = null;
+  state.noteDrag = null;
 }
 
 // Double-tap to finish wall loop
@@ -1024,10 +1095,143 @@ function projectPointOnWall(px, py, wall) {
   return t * Math.hypot(dx, dy); // distance from start
 }
 
+function featurePoints() {
+  const pts = [];
+  state.room.walls.forEach(w => {
+    pts.push({ x: w.x1, y: w.y1 });
+    pts.push({ x: w.x2, y: w.y2 });
+  });
+  state.room.windows.forEach(win => {
+    const wall = state.room.walls.find(w => w.id === win.wallId);
+    if (!wall) return;
+    const len = dist(wall.x1, wall.y1, wall.x2, wall.y2) || 1;
+    const t = Math.min(1, Math.max(0, win.positionOnWall / len));
+    const cx = wall.x1 + (wall.x2 - wall.x1) * t;
+    const cy = wall.y1 + (wall.y2 - wall.y1) * t;
+    const ux = (wall.x2 - wall.x1) / len;
+    const uy = (wall.y2 - wall.y1) / len;
+    const half = trueWindowWidth(win) / 2;
+    pts.push({ x: cx, y: cy });
+    pts.push({ x: cx - ux * half, y: cy - uy * half });
+    pts.push({ x: cx + ux * half, y: cy + uy * half });
+  });
+  state.room.obstacles.forEach(obs => {
+    if (!isSwingDoor(obs) || !obs.wallId) return;
+    const wall = state.room.walls.find(w => w.id === obs.wallId);
+    if (!wall) return;
+    const g = exitGeom(obs, wall);
+    pts.push({ x: g.hx, y: g.hy });
+    pts.push({ x: g.lx, y: g.ly });
+  });
+  return pts;
+}
+
+function snapNotePoint(origin, raw) {
+  if (state.snap) {
+    const tol = snapTol();
+    let best = null;
+    let bestD = tol;
+    featurePoints().forEach(p => {
+      if (origin && dist(origin.x, origin.y, p.x, p.y) < 1) return;
+      const d = dist(raw.x, raw.y, p.x, p.y);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    });
+    if (best) {
+      state.snapGuides = [{ kind: "corner", x: best.x, y: best.y }];
+      return { x: best.x, y: best.y };
+    }
+  }
+  return smartSnap(origin, raw);
+}
+
+function hitNote(x, y) {
+  const notes = state.room.notes || [];
+  const tol = fingerTol();
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const note = notes[i];
+    if (dist(x, y, note.x1, note.y1) < tol) return { id: note.id, type: "note", handle: "end1" };
+    if (dist(x, y, note.x2, note.y2) < tol) return { id: note.id, type: "note", handle: "end2" };
+    if (distToSegment(x, y, note.x1, note.y1, note.x2, note.y2) < tol * 0.7) {
+      return { id: note.id, type: "note", handle: "body" };
+    }
+  }
+  return null;
+}
+
+function finishNote() {
+  const n = state.drawingNote;
+  if (!n) return;
+  state.drawingNote = null;
+  const len = dist(n.x1, n.y1, n.x2, n.y2);
+  if (len < 1) {
+    state.snapGuides = [];
+    draw();
+    showToast("Drag across the gap you want to measure");
+    return;
+  }
+  if (!state.room.notes) state.room.notes = [];
+  const note = { id: uid(), x1: n.x1, y1: n.y1, x2: n.x2, y2: n.y2, text: "" };
+  beginEdit();
+  state.room.notes.push(note);
+  commitEdit();
+  state.selectedId = note.id;
+  state.selectedType = "note";
+  state.tool = "select";
+  setTool("select");
+  updateNoteBar();
+  scheduleSave();
+  draw();
+  const input = document.getElementById("note-text");
+  if (input) setTimeout(() => input.focus(), 60);
+}
+
+function moveNote(world) {
+  const drag = state.noteDrag;
+  const note = drag && (state.room.notes || []).find(n => n.id === drag.id);
+  if (!note) return;
+  if (drag.handle === "end1" || drag.handle === "end2") {
+    const origin = drag.handle === "end1" ? { x: note.x2, y: note.y2 } : { x: note.x1, y: note.y1 };
+    const p = snapNotePoint(origin, world);
+    if (drag.handle === "end1") {
+      note.x1 = p.x;
+      note.y1 = p.y;
+    } else {
+      note.x2 = p.x;
+      note.y2 = p.y;
+    }
+    return;
+  }
+  const dx = world.x - drag.lastX;
+  const dy = world.y - drag.lastY;
+  note.x1 += dx;
+  note.y1 += dy;
+  note.x2 += dx;
+  note.y2 += dy;
+  drag.lastX = world.x;
+  drag.lastY = world.y;
+}
+
+function updateNoteBar() {
+  const bar = document.getElementById("note-bar");
+  if (!bar) return;
+  const note = state.selectedType === "note" && (state.room.notes || []).find(n => n.id === state.selectedId);
+  bar.classList.toggle("hidden", !note);
+  if (!note) return;
+  const size = document.getElementById("note-size");
+  const input = document.getElementById("note-text");
+  if (size) size.textContent = formatInches(dist(note.x1, note.y1, note.x2, note.y2));
+  if (input && document.activeElement !== input) input.value = note.text || "";
+}
+
 function hitTest(x, y) {
   const tol = fingerTol();
+  const noteHit = hitNote(x, y);
+  if (noteHit) return noteHit;
   for (const obs of state.room.obstacles) {
-    if (obs.type !== "fire_escape" || !obs.wallId) continue;
+    if (!isSwingDoor(obs) || !obs.wallId) continue;
     const wall = state.room.walls.find(w => w.id === obs.wallId);
     if (!wall) continue;
     const g = exitGeom(obs, wall);
@@ -1180,7 +1384,7 @@ function captureAnchors() {
     });
   });
   state.room.obstacles.forEach(obs => {
-    if (obs.type !== "fire_escape" || !obs.wallId) return;
+    if (!isSwingDoor(obs) || !obs.wallId) return;
     const wall = state.room.walls.find(w => w.id === obs.wallId);
     if (!wall) return;
     const frame = wallFrame(wall);
@@ -1451,12 +1655,12 @@ document.querySelectorAll(".obstacle-type").forEach(btn => {
       w: type === "pillar" ? 12 : 36,
       h: 24
     };
-    if (type === "fire_escape") {
+    if (type === "fire_escape" || type === "door") {
       const wall = findNearestWall(cx, cy, 100000);
       if (!wall) {
         sheetObstacle.classList.remove("open");
         setTool("select");
-        showToast("Draw a wall first, then add the fire escape");
+        showToast(type === "door" ? "Draw a wall first, then add the door" : "Draw a wall first, then add the fire escape");
         return;
       }
       snapExitToWall(obs, wall, cx, cy, 36);
@@ -1471,7 +1675,7 @@ document.querySelectorAll(".obstacle-type").forEach(btn => {
     updateExitBar();
     scheduleSave();
     draw();
-    showToast(type === "fire_escape" ? "Fire escape snapped to the wall" : type.replace("_", " ") + " added – drag to position");
+    showToast(type === "fire_escape" ? "Fire escape snapped to the wall" : type === "door" ? "Door snapped to the wall" : type.replace("_", " ") + " added – drag to position");
   });
 });
 
@@ -1547,7 +1751,7 @@ function moveFireEscape(obs, world, mode) {
 function selectedExit() {
   if (state.selectedType !== "obstacle") return null;
   const obs = state.room.obstacles.find(o => o.id === state.selectedId);
-  return obs && obs.type === "fire_escape" ? obs : null;
+  return obs && isSwingDoor(obs) ? obs : null;
 }
 
 function updateExitBar() {
@@ -1555,6 +1759,7 @@ function updateExitBar() {
   if (!bar) return;
   const obs = selectedExit();
   bar.classList.toggle("hidden", !obs);
+  bar.classList.toggle("is-door", !!(obs && obs.type === "door"));
   const label = document.getElementById("exit-size");
   if (obs && label) label.textContent = formatInches(obs.w || 36);
 }
@@ -1673,7 +1878,7 @@ if (wasLoaded) {
 function attachSavedExits() {
   if (!state.room || !state.room.obstacles) return;
   state.room.obstacles.forEach(obs => {
-    if (obs.type !== "fire_escape") return;
+    if (!isSwingDoor(obs)) return;
     const wall = state.room.walls.find(w => w.id === obs.wallId) || findNearestWall(obs.x, obs.y, 100000);
     if (!wall) return;
     if (!obs.wallId) snapExitToWall(obs, wall, obs.x, obs.y, obs.w || 36);
@@ -1684,6 +1889,18 @@ document.getElementById("exit-narrow")?.addEventListener("click", () => changeEx
 document.getElementById("exit-wide")?.addEventListener("click", () => changeExitWidth(1));
 document.getElementById("exit-swing")?.addEventListener("click", flipExitSwing);
 document.getElementById("exit-hinge")?.addEventListener("click", flipExitHinge);
+const noteInput = document.getElementById("note-text");
+if (noteInput) {
+  noteInput.addEventListener("focus", () => beginEdit());
+  noteInput.addEventListener("input", () => {
+    const note = state.selectedType === "note" && (state.room.notes || []).find(n => n.id === state.selectedId);
+    if (!note) return;
+    note.text = noteInput.value;
+    scheduleSave();
+    draw();
+  });
+  noteInput.addEventListener("blur", () => commitEdit());
+}
 function bindHistory(selector, fn) {
   document.querySelectorAll(selector).forEach((el) => {
     let lock = 0;
