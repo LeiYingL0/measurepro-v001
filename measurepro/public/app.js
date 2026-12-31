@@ -869,22 +869,83 @@ document.querySelectorAll(".tool-btn[data-tool]").forEach(btn => {
 // Pointer events (touch + mouse)
 let pointers = new Map();
 let lastPinchDist = null;
+let pinchArmedAt = 0;
+const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+
+function rememberPointer(e) {
+  pointers.set(e.pointerId, {
+    x: e.clientX,
+    y: e.clientY,
+    type: e.pointerType || "mouse",
+    t: Date.now()
+  });
+}
+
+function hasTouchPointer() {
+  for (const p of pointers.values()) {
+    if (p.type === "touch" || p.type === "pen") return true;
+  }
+  return false;
+}
+
+function dropGhostPointers(e) {
+  const now = Date.now();
+  for (const [id, p] of [...pointers]) {
+    if (id === e.pointerId) continue;
+    const near = dist(p.x, p.y, e.clientX, e.clientY) < 48;
+    const stale = now - p.t > 1000;
+    const mouseAndTouch = (p.type === "mouse" && (e.pointerType === "touch" || e.pointerType === "pen"))
+      || (e.pointerType === "mouse" && (p.type === "touch" || p.type === "pen"));
+    if (near || stale || mouseAndTouch) pointers.delete(id);
+  }
+}
+
+function pinchGap() {
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return 0;
+  return dist(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+}
+
+function pinchIsReal() {
+  return pointers.size >= 2 && pinchGap() >= 56;
+}
 
 canvas.addEventListener("pointerdown", onPointerDown);
 canvas.addEventListener("pointermove", onPointerMove);
 canvas.addEventListener("pointerup", onPointerUp);
 canvas.addEventListener("pointercancel", onPointerUp);
+canvas.addEventListener("touchstart", (e) => {
+  if (e.touches.length === 1 && e.cancelable) e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchend", (e) => {
+  if (e.touches.length === 0) {
+    pointers.clear();
+    lastPinchDist = null;
+    pinchArmedAt = 0;
+  }
+}, { passive: true });
+canvas.addEventListener("touchcancel", () => {
+  pointers.clear();
+  lastPinchDist = null;
+  pinchArmedAt = 0;
+}, { passive: true });
 
 function onPointerDown(e) {
-  canvas.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (coarsePointer && e.pointerType === "mouse") return;
+  if (e.pointerType === "mouse" && hasTouchPointer()) return;
+  const sameFinger = [...pointers.values()].some(p => dist(p.x, p.y, e.clientX, e.clientY) < 48);
+  dropGhostPointers(e);
+  rememberPointer(e);
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* already captured */ }
 
-  if (pointers.size === 2) {
-    // Start pinch
-    const pts = Array.from(pointers.values());
-    lastPinchDist = dist(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+  if (pinchIsReal()) {
+    lastPinchDist = pinchGap();
+    pinchArmedAt = Date.now();
     return;
   }
+  lastPinchDist = null;
+  pinchArmedAt = 0;
+  if (sameFinger) return;
 
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
@@ -968,18 +1029,26 @@ function onPointerDown(e) {
 }
 
 function onPointerMove(e) {
+  if (coarsePointer && e.pointerType === "mouse") return;
   if (!pointers.has(e.pointerId)) return;
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  rememberPointer(e);
 
-  if (pointers.size === 2) {
-    // Pinch zoom
-    const pts = Array.from(pointers.values());
-    const d = dist(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
-    if (lastPinchDist) {
-      const factor = d / lastPinchDist;
+  if (pointers.size >= 2 && !pinchIsReal()) {
+    const keep = pointers.get(e.pointerId);
+    pointers.clear();
+    pointers.set(e.pointerId, keep);
+    lastPinchDist = null;
+    pinchArmedAt = 0;
+  }
+
+  if (pinchIsReal()) {
+    const gap = pinchGap();
+    const armed = Date.now() - pinchArmedAt > 80;
+    if (armed && lastPinchDist && Math.abs(gap - lastPinchDist) > 2) {
+      const factor = gap / lastPinchDist;
       state.view.scale = Math.min(8, Math.max(0.4, state.view.scale * factor));
     }
-    lastPinchDist = d;
+    lastPinchDist = gap;
     draw();
     return;
   }
@@ -1036,7 +1105,10 @@ function onPointerMove(e) {
 
 function onPointerUp(e) {
   pointers.delete(e.pointerId);
-  if (pointers.size < 2) lastPinchDist = null;
+  if (!pinchIsReal()) {
+    lastPinchDist = null;
+    pinchArmedAt = 0;
+  }
   state.view.isPanning = false;
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   finishNote();
